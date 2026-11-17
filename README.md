@@ -183,6 +183,15 @@ Load `dev/firefox/manifest.json` via **about:debugging** (see [Installing](#inst
 
 ## Roadmap
 
+**Recently shipped**
+
+- **Copy links** (0.3.6) — copy a saved group, window, session or tab as plain links or Markdown, without opening it
+- **Paste links** (0.3.7) — paste links from anywhere into a saved group, window or tab, or as a new session; Markdown from Copy links comes back with its windows and groups
+
+**Next**
+
+- **Protect your sessions from auto-save cleanup** — each auto-saver keeps only its last N sessions (Settings → Auto save → *Maximum number saved*), and today the oldest are deleted even if you renamed or tagged them. Sessions you've renamed or tagged yourself will be kept (upstream [#1550](https://github.com/sienori/Tab-Session-Manager/issues/1550), [#1412](https://github.com/sienori/Tab-Session-Manager/issues/1412))
+
 **In progress**
 
 - **Backup overhaul** — the original backup was a single confusing toggle that dumped one unpruned file per auto-save (tens of thousands of them, forever). Replacing it with a clear **three-tier engine**, all under the download folder, that **never deletes your history** and uses **zip compression** to manage space instead:
@@ -195,16 +204,26 @@ Load `dev/firefox/manifest.json` via **about:debugging** (see [Installing](#inst
 **Planned**
 
 - **Firefox Split View** — _investigated (Jul 2026):_ Firefox **does** expose split state (each tab carries a `splitViewId`), and Tab Session Garrison already **captures** it when you save. **Restoring** a split isn't possible yet — Firefox has no API to _create_ a split from an extension ([bug 2016928](https://bugzilla.mozilla.org/show_bug.cgi?id=2016928) / [WECG #967](https://github.com/w3c/webextensions/issues/967)). Once that ships, restore drops in with no re-work
-- **Search overhaul** — _phase 1 started: `"quoted phrases"` are in._ Next: search **site names and tags**, `-exclude` words, and filters like `site:`, `tag:` and `group:`; then fuzzy matching in the spirit of [fzf](https://github.com/junegunn/fzf) (`ghb` → GitHub) with results **ranked by match quality**; then a "why it matched" hint on each row
-- **Rename saved windows** — give each window in a saved session its own editable name, right where you'd expect it: the pencil / right-click menu already on every window header in the detail pane (today that menu only offers "add current tab"). Firefox has no reliable window-name API to capture from, so an in-app rename is the robust answer — and it's the natural home for defaulting a window's name to its tab group's name when the window is a single group
+- **Search overhaul** — _phase 1 started: `"quoted phrases"` are in._ Next: search **site names and tags**, `-exclude` words, and filters like `site:`, `tag:` and `group:`; an option to **show only the matching tabs** of each result instead of the whole session ([#971](https://github.com/sienori/Tab-Session-Manager/issues/971), [#368](https://github.com/sienori/Tab-Session-Manager/issues/368)); then fuzzy matching in the spirit of [fzf](https://github.com/junegunn/fzf) (`ghb` → GitHub) with results **ranked by match quality**; then a "why it matched" hint on each row
+- **Rename saved windows** — give each window in a saved session its own editable name, right where you'd expect it: the pencil / right-click menu already on every window header in the detail pane (today that menu only offers "add current tab"). Firefox has no reliable window-name API to capture from, so an in-app rename is the robust answer — and it's the natural home for defaulting a window's name to its tab group's name when the window is a single group ([#565](https://github.com/sienori/Tab-Session-Manager/issues/565), [#925](https://github.com/sienori/Tab-Session-Manager/issues/925))
 - **Trash can** — deleted sessions go to a recoverable trash instead of vanishing once the undo window passes; restore or empty it on your terms
 - **UI refresh** — _largely shipped:_ the popup and options pages now share a green "card" system, pill buttons, dark-by-default theming, and a scroll-focus Settings view. Still to come: a fixed "window" frame for the settings focus view, finishing the theme-follows-Firefox popup, and reworking the **Import Sessions** screen so a large import is a **scrollable list** you can **remove individual entries from** before committing (instead of all-or-nothing)
-- **Import a URL list into a tab group** — paste a plain list of URLs and turn it into a saved session (optionally opened as one named tab group), OneTab-style
-- **Save & close (stash)** — a one-gesture "send this window to a session" that saves the current window *and closes its tabs* to clear clutter and free memory — OneTab's signature move — with an optional restore-and-remove mode for a true one-shot stash
-- **Pin & lock sessions** — star a session to keep it at the top, and lock it so it can't be deleted by accident (OneTab star/lock); pairs naturally with the **Trash can**
-- **Share a session as a link list** — copy or export a saved session as a plain URL / Markdown list (the reverse of the URL-list import), generated locally with no server
-- **Duplicate cleanup** — collapse the near-identical snapshots that pile up from frequent auto-saving
+- **Save & close (stash)** — a one-gesture "send this window to a session" that saves the current window *and closes its tabs* to clear clutter and free memory — OneTab's signature move — with an optional restore-and-remove mode for a true one-shot stash ([#934](https://github.com/sienori/Tab-Session-Manager/issues/934))
+- **Pin & lock sessions** — star a session to keep it at the top, and lock it so it can't be deleted by accident (OneTab star/lock); pairs naturally with the **Trash can** ([#632](https://github.com/sienori/Tab-Session-Manager/issues/632), [#878](https://github.com/sienori/Tab-Session-Manager/issues/878))
+- **Duplicate cleanup** — collapse the near-identical snapshots that pile up from frequent auto-saving, and **remove duplicate tabs** inside a session ([#619](https://github.com/sienori/Tab-Session-Manager/issues/619), [#731](https://github.com/sienori/Tab-Session-Manager/issues/731), [#1018](https://github.com/sienori/Tab-Session-Manager/issues/1018))
 - **Chrome / Edge** — possibly, further down the line
+
+**Planned — asked for by Tab Session Manager users**
+
+These come from a review of the original project's issue tracker (Nov 2026): long-standing requests that were never built there.
+
+- **Work with tabs inside a saved session** — select several tabs (Space / Shift + arrows, like the session list) and open, delete or copy only those ([#229](https://github.com/sienori/Tab-Session-Manager/issues/229), [#927](https://github.com/sienori/Tab-Session-Manager/issues/927), [#1007](https://github.com/sienori/Tab-Session-Manager/issues/1007)); then **move tabs or windows to another session** with cut and paste, keeping their full details ([#587](https://github.com/sienori/Tab-Session-Manager/issues/587), [#585](https://github.com/sienori/Tab-Session-Manager/issues/585), [#620](https://github.com/sienori/Tab-Session-Manager/issues/620), [#1411](https://github.com/sienori/Tab-Session-Manager/issues/1411))
+- **Merge sessions** — combine the selected sessions into one, leaving out duplicate tabs ([#810](https://github.com/sienori/Tab-Session-Manager/issues/810), [#462](https://github.com/sienori/Tab-Session-Manager/issues/462), [#621](https://github.com/sienori/Tab-Session-Manager/issues/621))
+- **Save only the selected tabs** — Ctrl-click tabs in Firefox's tab bar and save just those ([#14](https://github.com/sienori/Tab-Session-Manager/issues/14), [#198](https://github.com/sienori/Tab-Session-Manager/issues/198), [#582](https://github.com/sienori/Tab-Session-Manager/issues/582))
+- **Leave pinned tabs out of saves** — optional, so restoring doesn't duplicate tabs Firefox already restores ([#873](https://github.com/sienori/Tab-Session-Manager/issues/873), [#199](https://github.com/sienori/Tab-Session-Manager/issues/199), [#258](https://github.com/sienori/Tab-Session-Manager/issues/258))
+- **Edit a saved tab** — F2 on a tab to fix its title or link ([#850](https://github.com/sienori/Tab-Session-Manager/issues/850))
+- **Show containers** — mark which Multi-Account Container each saved tab belongs to ([#454](https://github.com/sienori/Tab-Session-Manager/issues/454), [#1017](https://github.com/sienori/Tab-Session-Manager/issues/1017))
+- **Sort by last changed** — the sessions you're working on rise to the top ([#1271](https://github.com/sienori/Tab-Session-Manager/issues/1271))
 
 ---
 
