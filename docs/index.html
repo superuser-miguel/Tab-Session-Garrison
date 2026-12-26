@@ -226,13 +226,14 @@
     <a href="#search">Search</a>
     <a href="#roadmap">Roadmap</a>
     <a class="opt" href="#copy">Copy &amp; paste</a>
+    <a class="opt" href="#backup">Backup</a>
     <a class="opt" href="#keyboard">Keyboard</a>
     <a class="opt" href="https://github.com/superuser-miguel/Tab-Session-Garrison">GitHub</a>
   </nav>
 </div>
 
 <header class="hero wrap">
-  <a class="pill" href="#paste" style="text-decoration:none"><span class="dot"></span>New in 0.3.7: paste links into a saved session</a>
+  <a class="pill" href="#backup" style="text-decoration:none"><span class="dot"></span>New in 0.3.8: backups that leave no session out</a>
   <h1>Find <em>any tab</em> you ever saved.</h1>
   <p class="lede">
     A Firefox session manager built around search. Thousands of saved sessions are only
@@ -365,7 +366,7 @@
 </section>
 
 <section class="wrap" id="copy">
-  <span class="eyebrow">New in 0.3.6</span>
+  <span class="eyebrow">Copy links</span>
   <h2>Get the links back out.</h2>
   <p class="sub">
     Right-click a saved tab group, window, session or tab and copy its links, without opening
@@ -398,7 +399,7 @@
 </section>
 
 <section class="wrap" id="paste">
-  <span class="eyebrow">New in 0.3.7</span>
+  <span class="eyebrow">Paste links</span>
   <h2>And paste them back in.</h2>
   <p class="sub">
     Copy links from anywhere, a list, your notes or an email, then press <kbd>Ctrl</kbd>+<kbd>V</kbd>
@@ -415,6 +416,40 @@
       <li><b>No clipboard permission.</b> Only your own paste brings text in; the menus' <b>Add links…</b> opens an empty box to paste into. Nothing is fetched to look up titles.</li>
     </ul>
   </div>
+</section>
+
+<section class="wrap" id="backup">
+  <span class="eyebrow">New in 0.3.8</span>
+  <h2>Backups you can count on.</h2>
+  <p class="sub">
+    Turn on <b>Settings → Backup</b> and every saved session gets a file of its own, in a folder
+    inside your downloads. This release fixes sessions that were left out and backups that wrote
+    thousands of files again and again.
+  </p>
+  <div class="grid">
+    <div class="card">
+      <h3>No session left out</h3>
+      <p>Special characters, very long names and sessions saved as a window or Firefox closed
+        used to be missed. Now they get a file too.</p>
+    </div>
+    <div class="card">
+      <h3>Only what changed</h3>
+      <p>After the first round, only new and edited sessions are written. One problem session no
+        longer makes all the others start over.</p>
+    </div>
+    <div class="card">
+      <h3>Small portions</h3>
+      <p>20 files every 10 seconds, so a large backup doesn't make Firefox stutter. It picks up
+        where it stopped after a restart.</p>
+    </div>
+    <div class="card">
+      <h3>Written means written</h3>
+      <p>A session counts as backed up once its file is really there. If that fails, it is tried
+        again later.</p>
+    </div>
+  </div>
+  <p class="also"><b>Updating from an older version?</b> With individual backup on, every session is
+    written once more in the background: about 50 minutes for 6,000 sessions. No old backups are deleted.</p>
 </section>
 
 <section class="wrap" id="keyboard">
@@ -464,7 +499,7 @@
   </div>
   <img class="shot" src="screenshots/list-and-details.png" width="1200" height="720"
        alt="The session list, with a saved trip-planning session and its tab groups in the detail pane">
-  <p class="also"><b>Also on the list:</b> a backup overhaul, renaming saved windows, a trash can
+  <p class="also"><b>Also on the list:</b> restoring from a backup inside the extension, renaming saved windows, a trash can
     for deleted sessions, and restoring Firefox split views once Firefox allows it.
     <a href="https://github.com/superuser-miguel/Tab-Session-Garrison#roadmap">Full roadmap →</a></p>
 </section>

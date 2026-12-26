@@ -61,6 +61,7 @@ Everything Tab Session Manager does — save and restore the state of windows an
 
 - **Failed saves are visible** — if saving ever fails (a full disk, a broken database), a red **!** appears on the toolbar icon and the popup says since when and why, instead of auto-save quietly stopping ([upstream #1667](https://github.com/sienori/Tab-Session-Manager/issues/1667)). The next successful save clears it
 - **Says why a tab couldn't open** — the "This page can not be opened" placeholder now shows Firefox's reason, e.g. "Illegal URL"
+- **Backups that leave no session out** — with **Settings → Backup** on, every saved session gets its own file, whatever characters are in its name. Only new and changed sessions are written, 20 files every 10 seconds so Firefox stays smooth, and a backup continues where it stopped after a restart
 - **Device name in backup file names** — optional, so backups from several computers sharing one folder can be told apart ([upstream #1664](https://github.com/sienori/Tab-Session-Manager/issues/1664))
 - **Durable auto-save** — fixes an upstream bug where periodic auto-save could silently stop after the browser suspended or restarted; the alarm now self-heals
 - **Session types at a glance** — every session shows how it was saved, each with its own icon and tint: **Manual Save** (green bookmark), **Regularly** (blue clock), **Window closed** (amber window), **Browser exited** (red power). The saves you deliberately keep finally stand out from the auto-save noise (see [How a session gets its type](#how-a-session-gets-its-type))
@@ -187,7 +188,7 @@ Load `dev/firefox/manifest.json` via **about:debugging** (see [Installing](#inst
 
 - **Copy links** (0.3.6) — copy a saved group, window, session or tab as plain links or Markdown, without opening it
 - **Paste links** (0.3.7) — paste links from anywhere into a saved group, window or tab, or as a new session; Markdown from Copy links comes back with its windows and groups
-- **Reliable session backups** (0.3.8) — every saved session gets its own backup file, only new and changed sessions are written, and large backups run in small portions so Firefox stays smooth
+- **Reliable session backups** (0.3.8) — with backup on, every saved session gets its own file, only new and changed sessions are written, and large backups run in small portions so Firefox stays smooth
 
 **Next**
 
