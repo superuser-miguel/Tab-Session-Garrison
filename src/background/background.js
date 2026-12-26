@@ -19,7 +19,7 @@ import {
   backupSessions,
   backupIndividualSessions,
   NEXT_PORTION_ALARM,
-  resetLastBackupTime,
+  resetBackupState,
   scheduleBackupAlarm,
   handleBackupSettingsChange
 } from "./backup";
@@ -220,13 +220,12 @@ const handleReplace = async info => {
   replacePage(windowId ?? browser.windows.WINDOW_ID_CURRENT);
 };
 
-
 const onChangeStorageListener = async (changes, areaName) => {
   await init();
   handleSettingsChange(changes, areaName);
   setAutoSave(changes, areaName);
   updateLogLevel();
-  resetLastBackupTime(changes);
+  resetBackupState(changes);
   handleBackupSettingsChange(changes);
 };
 

@@ -14,13 +14,20 @@ const MAX_BYTES = 250;
 
 const byteLength = text => new TextEncoder().encode(text).length;
 
+// A path may not begin with a space of any kind, nor with "~", which stands for the home folder.
 export const cleanFileName = text =>
-  text.replace(RESERVED, "-").replace(ODD_SPACES, " ").replace(INVISIBLE, "").replace(/^ +/, "");
+  text
+    .replace(RESERVED, "-")
+    .replace(ODD_SPACES, " ")
+    .replace(INVISIBLE, "")
+    .trimStart()
+    .replace(/^~/, "-");
 
 export const cleanFolderPath = path =>
   path
     .split(/[\\/]/)
-    .map(part => part.replace(RESERVED, "-").replace(ODD_SPACES, " ").replace(INVISIBLE, ""))
+    .map(part => limitBytes(cleanFileName(part), MAX_BYTES).trimEnd())
+    .filter(part => part !== "")
     .join("/");
 
 // Clean compose(name), shortening only `name` when the result is too long. compose() puts the parts
@@ -33,12 +40,12 @@ export const fitFileName = (compose, name, suffix = "") => {
 
   const cleaned = cleanFileName(name);
   const room = Math.max(byteLength(cleaned) - excess, 0);
-  const shortened = cleanFileName(compose(sliceBytes(cleaned, room)));
+  const shortened = cleanFileName(compose(limitBytes(cleaned, room)));
   return byteLength(shortened) <= max ? shortened : null;
 };
 
 // Without the replacement character a cut in the middle of a letter leaves behind.
-const sliceBytes = (text, bytes) =>
+export const limitBytes = (text, bytes) =>
   sliceTextByBytes(text, bytes)
     .replace(/\ufffd+$/, "")
     .trimEnd();

@@ -7,7 +7,7 @@ import exportSessions from "./export.js";
 import getSessions from "./getSessions.js";
 import { buildZip, writeBackupFile } from "./backupZip.js";
 import { addEntry, getManifest } from "./backupManifest.js";
-import { cleanFileName, cleanFolderPath } from "../common/fileName";
+import { cleanFileName, cleanFolderPath, limitBytes } from "../common/fileName";
 
 const logDir = "background/backup";
 
@@ -44,7 +44,7 @@ const getSessionsFingerprint = async () => {
 const deviceFilePart = () => {
   const deviceName = (getSettings("deviceName") || "").trim();
   if (!getSettings("backupIncludeDeviceName") || !deviceName) return "";
-  return `${cleanFileName(deviceName)}-`;
+  return `${limitBytes(cleanFileName(deviceName), 100)}-`;
 };
 
 // Complete tier: a full, timestamped snapshot of every session, written as a
@@ -104,9 +104,7 @@ export const handleBackupSettingsChange = changes => {
 // is the only writable location, so backupFolder is always a subpath of it.
 const backupBaseFolder = () => {
   const raw = getSettings("backupFolder") || DEFAULT_BACKUP_FOLDER;
-  const cleaned = cleanFolderPath(raw)
-    .replace(/\/{2,}/g, "/")
-    .replace(/^\/+|\/+$/g, "");
+  const cleaned = cleanFolderPath(raw);
   return cleaned ? `${cleaned}/` : "";
 };
 
@@ -119,6 +117,9 @@ const backupBaseFolder = () => {
 // It is remembered per session, not as "everything up to this time": a session saved when a window
 // or Firefox closes has the edit time of the live copy it was made from, which can be older than the
 // last backup, and one that can't be written must not make the others be written again.
+//
+// All of it is kept apart from the settings: every page writes those as a whole, so a backup writing
+// them too could undo what the user is changing at that moment.
 export const NEXT_PORTION_ALARM = "backupNextPortion";
 const PORTION_SIZE = 20;
 const PORTION_PAUSE = 10 * 1000;
@@ -126,16 +127,18 @@ const RETRY_PAUSE = 30 * 60 * 1000;
 const MAX_RETRY_PAUSE = 24 * 60 * 60 * 1000;
 
 const STATE_KEY = "BackupState";
+// folder: the backup folder the rest is about; with another one everything is written again
 // written: { [id]: edit time of the version that has a file }
 // failed: { [id]: { time, count, next } }, the version that could not be written and when to retry
-const getState = async () => {
+const getState = async folder => {
   const state = (await browser.storage.local.get(STATE_KEY))[STATE_KEY];
-  return { written: {}, failed: {}, ...state };
+  return state?.folder === folder ? state : { folder, written: {}, failed: {} };
 };
 
 const editedTime = session => Number(session.lastEditedTime) || Number(session.date) || 0;
 
 let isBackingUp = false;
+let resetCount = 0;
 export const backupIndividualSessions = async () => {
   if (isBackingUp) return;
   if (!getSettings("ifBackup") || !getSettings("individualBackup")) return;
@@ -153,9 +156,8 @@ export const backupIndividualSessions = async () => {
 const backupPortion = async () => {
   const now = Date.now();
   const backupFolder = getSettings("backupFolder");
-  // 0 or missing: backup was switched on or got another folder, so write everything
-  const lastBackupTime = getSettings("lastBackupTime");
-  const state = lastBackupTime ? await getState() : { written: {}, failed: {} };
+  const resetsBefore = resetCount;
+  const state = await getState(backupFolder);
 
   const sessions = (await Sessions.getAll(["id", "date", "lastEditedTime", "tag"])).filter(
     session => !session.tag.includes("temp")
@@ -187,12 +189,8 @@ const backupPortion = async () => {
     )
   );
 
-  // Backup was switched on again or got another folder in the meantime: start over.
-  if (
-    getSettings("lastBackupTime") !== lastBackupTime ||
-    getSettings("backupFolder") !== backupFolder
-  )
-    return true;
+  // Backup was switched off and on again in the meantime: start over.
+  if (resetCount !== resetsBefore) return true;
 
   portion.forEach((session, index) => {
     const time = editedTime(session);
@@ -207,8 +205,7 @@ const backupPortion = async () => {
     state.failed[session.id] = { time, count, next: Date.now() + pause };
   });
   await browser.storage.local.set({ [STATE_KEY]: state });
-  await setSettings("lastBackupTime", now);
-  return queue.length > portion.length;
+  return queue.length > portion.length || getSettings("backupFolder") !== backupFolder;
 };
 
 const individualFolder = (backupFolder, { tag }) => {
@@ -240,15 +237,10 @@ export const migrateBackupFolder = async () => {
   await setSettings("backupFolder", DEFAULT_BACKUP_FOLDER);
 };
 
-export const resetLastBackupTime = changes => {
-  const oldFolder = changes?.Settings?.oldValue?.backupFolder;
-  const newFolder = changes?.Settings?.newValue?.backupFolder;
-  // Moving off a legacy default isn't a real destination change: don't
-  // re-export every session (thousands of downloads on a large profile).
-  const isLegacyFolderMigration =
-    LEGACY_BACKUP_FOLDERS.includes(oldFolder) && newFolder === DEFAULT_BACKUP_FOLDER;
-  const isChangedBackupSettings =
-    (!changes?.Settings?.oldValue?.ifBackup && changes?.Settings?.newValue?.ifBackup) ||
-    (oldFolder !== newFolder && !isLegacyFolderMigration);
-  if (isChangedBackupSettings) setSettings("lastBackupTime", 0);
+// Backup was switched on: write everything again.
+export const resetBackupState = async changes => {
+  const { oldValue, newValue } = changes?.Settings || {};
+  if (oldValue?.ifBackup || !newValue?.ifBackup) return;
+  resetCount++;
+  await browser.storage.local.remove(STATE_KEY);
 };
