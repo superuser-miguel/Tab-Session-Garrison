@@ -7,6 +7,7 @@ import exportSessions from "./export.js";
 import getSessions from "./getSessions.js";
 import { buildZip, writeBackupFile } from "./backupZip.js";
 import { addEntry, getManifest } from "./backupManifest.js";
+import { cleanFileName, cleanFolderPath } from "../common/fileName";
 
 const logDir = "background/backup";
 
@@ -43,7 +44,7 @@ const getSessionsFingerprint = async () => {
 const deviceFilePart = () => {
   const deviceName = (getSettings("deviceName") || "").trim();
   if (!getSettings("backupIncludeDeviceName") || !deviceName) return "";
-  return `${deviceName.replace(/[\\/:*?"<>|.]/g, "-")}-`;
+  return `${cleanFileName(deviceName)}-`;
 };
 
 // Complete tier: a full, timestamped snapshot of every session, written as a
@@ -103,50 +104,119 @@ export const handleBackupSettingsChange = changes => {
 // is the only writable location, so backupFolder is always a subpath of it.
 const backupBaseFolder = () => {
   const raw = getSettings("backupFolder") || DEFAULT_BACKUP_FOLDER;
-  const cleaned = raw
-    .replace(/[:?."<>|]/g, "-")
-    .replace(/\\/g, "/")
+  const cleaned = cleanFolderPath(raw)
     .replace(/\/{2,}/g, "/")
     .replace(/^\/+|\/+$/g, "");
   return cleaned ? `${cleaned}/` : "";
 };
 
-const backupIndividualSessions = async () => {
-  log.log(logDir, "backupIndividualSessions");
+// Individual backup: one file per session, written again when the session was edited.
+//
+// Every file is a download of its own, and thousands of them in one go make Firefox and the
+// desktop stutter. So a run writes a small portion and an alarm starts the next one. What was
+// written is remembered after each portion, so closing Firefox halfway only pauses the work.
+//
+// It is remembered per session, not as "everything up to this time": a session saved when a window
+// or Firefox closes has the edit time of the live copy it was made from, which can be older than the
+// last backup, and one that can't be written must not make the others be written again.
+export const NEXT_PORTION_ALARM = "backupNextPortion";
+const PORTION_SIZE = 20;
+const PORTION_PAUSE = 10 * 1000;
+const RETRY_PAUSE = 30 * 60 * 1000;
+const MAX_RETRY_PAUSE = 24 * 60 * 60 * 1000;
 
-  const currentTime = Date.now();
-  const lastBackupTime = getSettings("lastBackupTime") || 0;
-  const backupFolder = getSettings("backupFolder");
-  const labels = {
-    regular: browser.i18n.getMessage("regularSaveSessionName"),
-    browserExit: browser.i18n.getMessage("browserExitSessionName"),
-    winClose: browser.i18n.getMessage("winCloseSessionName"),
-    userSave: browser.i18n.getMessage("displayUserLabel")
-  };
-  const sessions = await Sessions.getAll(["id", "lastEditedTime", "tag"]).catch(() => {});
-  const failedEditedTimes = [];
+const STATE_KEY = "BackupState";
+// written: { [id]: edit time of the version that has a file }
+// failed: { [id]: { time, count, next } }, the version that could not be written and when to retry
+const getState = async () => {
+  const state = (await browser.storage.local.get(STATE_KEY))[STATE_KEY];
+  return { written: {}, failed: {}, ...state };
+};
 
-  for (let session of sessions) {
-    if (session.lastEditedTime < lastBackupTime) continue;
-    if (session.tag.includes("temp")) continue;
+const editedTime = session => Number(session.lastEditedTime) || Number(session.date) || 0;
 
-    let folderName = backupFolder;
-    if (session.tag.includes("regular")) folderName += `\/${labels.regular}`;
-    else if (session.tag.includes("winClose")) folderName += `\/${labels.winClose}`;
-    else if (session.tag.includes("browserExit")) folderName += `\/${labels.browserExit}`;
-    else folderName += `\/${labels.userSave}`;
-
-    const isExported = await exportSessions(session.id, folderName, true);
-    if (!isExported) failedEditedTimes.push(session.lastEditedTime || 0);
+let isBackingUp = false;
+export const backupIndividualSessions = async () => {
+  if (isBackingUp) return;
+  if (!getSettings("ifBackup") || !getSettings("individualBackup")) return;
+  isBackingUp = true;
+  try {
+    const isMoreToDo = await backupPortion();
+    if (isMoreToDo) browser.alarms.create(NEXT_PORTION_ALARM, { when: Date.now() + PORTION_PAUSE });
+  } catch (e) {
+    log.error(logDir, "backupIndividualSessions()", e);
+  } finally {
+    isBackingUp = false;
   }
+};
 
-  // Only move the mark past what was actually written: after a failure, the
-  // next run retries from the oldest failed session instead of skipping it.
-  const nextBackupTime =
-    failedEditedTimes.length > 0 ? Math.min(...failedEditedTimes) : currentTime;
-  if (failedEditedTimes.length > 0)
-    log.warn(logDir, "backupIndividualSessions() failed", failedEditedTimes.length);
-  setSettings("lastBackupTime", nextBackupTime);
+const backupPortion = async () => {
+  const now = Date.now();
+  const backupFolder = getSettings("backupFolder");
+  // 0 or missing: backup was switched on or got another folder, so write everything
+  const lastBackupTime = getSettings("lastBackupTime");
+  const state = lastBackupTime ? await getState() : { written: {}, failed: {} };
+
+  const sessions = (await Sessions.getAll(["id", "date", "lastEditedTime", "tag"])).filter(
+    session => !session.tag.includes("temp")
+  );
+  const ids = new Set(sessions.map(session => session.id));
+  for (const id of Object.keys(state.written)) if (!ids.has(id)) delete state.written[id];
+  for (const id of Object.keys(state.failed)) if (!ids.has(id)) delete state.failed[id];
+
+  const isToDo = session => {
+    const time = editedTime(session);
+    if (state.written[session.id] === time) return false;
+    const failure = state.failed[session.id];
+    if (failure?.time !== time) return true;
+    // a retry further away than the longest pause was planned while the clock was wrong
+    return failure.next <= now || failure.next > now + MAX_RETRY_PAUSE;
+  };
+  // newest first
+  const queue = sessions.filter(isToDo).sort((a, b) => editedTime(b) - editedTime(a));
+  if (queue.length === 0) return false;
+  const portion = queue.slice(0, PORTION_SIZE);
+  log.log(logDir, "backupPortion()", portion.length, "of", queue.length);
+
+  const results = await Promise.all(
+    portion.map(session =>
+      exportSessions(session.id, individualFolder(backupFolder, session), true).catch(e => {
+        log.error(logDir, "backupPortion()", session.id, e);
+        return false;
+      })
+    )
+  );
+
+  // Backup was switched on again or got another folder in the meantime: start over.
+  if (
+    getSettings("lastBackupTime") !== lastBackupTime ||
+    getSettings("backupFolder") !== backupFolder
+  )
+    return true;
+
+  portion.forEach((session, index) => {
+    const time = editedTime(session);
+    const failure = state.failed[session.id];
+    delete state.failed[session.id];
+    if (results[index]) {
+      state.written[session.id] = time;
+      return;
+    }
+    const count = (failure?.time === time ? failure.count : 0) + 1;
+    const pause = Math.min(RETRY_PAUSE * 2 ** (count - 1), MAX_RETRY_PAUSE);
+    state.failed[session.id] = { time, count, next: Date.now() + pause };
+  });
+  await browser.storage.local.set({ [STATE_KEY]: state });
+  await setSettings("lastBackupTime", now);
+  return queue.length > portion.length;
+};
+
+const individualFolder = (backupFolder, { tag }) => {
+  let label = "displayUserLabel";
+  if (tag.includes("regular")) label = "regularSaveSessionName";
+  else if (tag.includes("winClose")) label = "winCloseSessionName";
+  else if (tag.includes("browserExit")) label = "browserExitSessionName";
+  return `${backupFolder}/${browser.i18n.getMessage(label)}`;
 };
 
 // Legacy "all sessions" mode writes an uncompressed dump of everything under a

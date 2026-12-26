@@ -4,11 +4,16 @@ import log from "loglevel";
 import getSessions from "./getSessions";
 import { getSettings } from "../settings/settings";
 import { init } from "./background";
+import { cleanFolderPath, fitFileName } from "../common/fileName";
 
 const logDir = "background/export";
 
-// Resolves true when every file was handed to the downloads API, false if the
-// session is missing or any download was rejected.
+// How long a backup waits for one of its files to be written.
+const WRITE_TIMEOUT = 20 * 1000;
+
+// Resolves false if the session is missing or any file was refused. For a backup,
+// true means that every file has been written; otherwise that the downloads started
+// (the user may still be looking at the save dialog).
 export default async function exportSessions(id = null, folderName = "", isBackup = false) {
   log.log(logDir, "exportSessions()", id, folderName, isBackup);
   let sessions = await getSessions(id);
@@ -26,16 +31,17 @@ export default async function exportSessions(id = null, folderName = "", isBacku
     );
   }
 
-  let isAllStarted = true;
+  let isAllDone = true;
   for (const [index, chunkSession] of chunkSessions.entries()) {
     const downloadUrl = await createObjectURL(chunkSession);
     const replacedFolderName = replaceFolderName(folderName);
-    const fileName = generateFileName(chunkSession, isBackup);
+    const suffix = `${index > 0 ? "_" + index : ""}.json`;
+    const fileName = generateFileName(chunkSession, isBackup, suffix);
 
     const downloadId = await browser.downloads
       .download({
         url: downloadUrl,
-        filename: `${replacedFolderName}${fileName}${index > 0 ? "_" + index : ""}.json`,
+        filename: `${replacedFolderName}${fileName}${suffix}`,
         conflictAction: isBackup ? "overwrite" : "uniquify",
         saveAs: !isBackup
       })
@@ -44,49 +50,57 @@ export default async function exportSessions(id = null, folderName = "", isBacku
         revokeObjectURL(downloadUrl);
       });
 
-    if (downloadId) recordDownloadUrl(downloadId, downloadUrl, isBackup);
-    else isAllStarted = false;
+    if (!downloadId) {
+      isAllDone = false;
+      continue;
+    }
+    const written = recordDownload(downloadId, downloadUrl, isBackup);
+    if (isBackup && !(await written)) isAllDone = false;
   }
-  return isAllStarted;
+  return isAllDone;
 }
 
-function generateFileName(sessions, isBackup) {
-  let fileName;
-  if (sessions.length == 1) {
-    const tagsText = sessions[0].tag.map(tag => `#${tag}`).join(" ");
-    const dateText = moment(sessions[0].date).format(getSettings("dateFormat"));
-    if (isBackup) fileName = `${dateText} - ${sessions[0].name} ${tagsText} - [${sessions[0].id}]`;
-    else fileName = `${sessions[0].name} ${tagsText} - ${dateText}`;
-  } else {
-    const sessionLabel = browser.i18n.getMessage("sessionLabel");
-    const sessionsLabel = browser.i18n.getMessage("sessionsLabel");
-    const sessionsCount = `${sessions.length} ${sessions.length === 1 ? sessionLabel : sessionsLabel}`;
-    fileName = `${sessionsCount} - ${moment().format(getSettings("dateFormat"))}`;
-  }
+// The name an individual session is saved under, given the text to use as its title.
+const composeFileName = (session, isBackup) => title => {
+  const tagsText = session.tag.map(tag => `#${tag}`).join(" ");
+  const dateText = moment(session.date).format(getSettings("dateFormat"));
+  return isBackup
+    ? `${devicePrefix()}${dateText} - ${title} ${tagsText} - [${session.id}]`
+    : `${title} ${tagsText} - ${dateText}`;
+};
 
-  // Optional device name in front of backup files, so backups from several
-  // computers sharing one folder can be told apart (upstream TSM #1664).
+// Optional device name in front of backup files, so backups from several
+// computers sharing one folder can be told apart (upstream TSM #1664).
+const devicePrefix = () => {
   const deviceName = (getSettings("deviceName") || "").trim();
-  if (isBackup && getSettings("backupIncludeDeviceName") && deviceName) {
-    fileName = `${deviceName} - ${fileName}`;
+  return getSettings("backupIncludeDeviceName") && deviceName ? `${deviceName} - ` : "";
+};
+
+function generateFileName(sessions, isBackup, suffix) {
+  if (sessions.length == 1) {
+    const [session] = sessions;
+    const fileName = fitFileName(composeFileName(session, isBackup), session.name || "", suffix);
+    // Too long even without a title: hundreds of tags, or a very long device name or date format.
+    return fileName ?? `${moment(session.date).format("YYYY-MM-DD HH-mm-ss")} - [${session.id}]`;
   }
 
-  const pattern = /\\|\/|\:|\?|\.|"|<|>|\|/g;
-  fileName = fileName.replace(pattern, "-").replace(/^( )+/, "");
-  return fileName;
+  const sessionLabel = browser.i18n.getMessage("sessionLabel");
+  const sessionsLabel = browser.i18n.getMessage("sessionsLabel");
+  const sessionsCount = `${sessions.length} ${sessions.length === 1 ? sessionLabel : sessionsLabel}`;
+  const label = `${sessionsCount} - ${moment().format(getSettings("dateFormat"))}`;
+  return (
+    fitFileName(title => `${title}${label}`, isBackup ? devicePrefix() : "", suffix) ??
+    sessionsCount
+  );
 }
 
 function replaceFolderName(folderName) {
-  const specialChars = /\:|\?|\.|"|<|>|\|/g; //使用できない特殊文字
-  const backSlash = /\\/g; //単一のバックスラッシュ
   const spaces = /\s\s+/g; //連続したスペース
   const slashs = /\/\/+/g; //連続したスラッシュ
   const sandwich = /(\s\/|\/\s)+(\s|\/)?/g; //スラッシュとスペースが交互に出てくるパターン
   const beginningEnd = /^(\s|\/)+|(\s|\/)+$/g; //先頭と末尾のスペース,スラッシュ
 
-  folderName = folderName
-    .replace(specialChars, "-")
-    .replace(backSlash, "\/")
+  folderName = cleanFolderPath(folderName)
     .replace(spaces, " ")
     .replace(slashs, "\/")
     .replace(sandwich, "\/")
@@ -101,25 +115,32 @@ let downloadRecords = {};
 
 export const handleDownloadsChanged = async status => {
   await init();
-  const downloadUrl = downloadRecords[status.id]?.downloadUrl;
-  if (!downloadUrl) return;
-
-  if (status.state?.current === "complete") await revokeDownloadUrl(status.id);
-  if (status?.error?.current === "FILE_FAILED") {
-    log.error(logDir, "handleDownloadsChanged()", "failed", status, downloadRecords[status.id]);
-    await revokeDownloadUrl(status.id);
-  }
+  settleDownload(status.id, status.state?.current, status.paused?.current);
 };
 
-const recordDownloadUrl = (downloadId, downloadUrl, isBackup) => {
-  downloadRecords[downloadId] = { downloadUrl, isBackup };
-};
+// Resolves true once the file is written, false if that failed or took too long.
+const recordDownload = (downloadId, downloadUrl, isBackup) =>
+  new Promise(resolve => {
+    downloadRecords[downloadId] = { downloadUrl, isBackup, resolve };
+    setTimeout(() => resolve(false), WRITE_TIMEOUT);
+    // A small file can be finished before it is recorded here; its event is then missed.
+    browser.downloads
+      .search({ id: downloadId })
+      .then(([item]) => settleDownload(downloadId, item?.state, item?.paused))
+      .catch(() => {});
+  });
 
-const revokeDownloadUrl = async downloadId => {
-  const { downloadUrl, isBackup } = downloadRecords[downloadId];
-  if (isBackup) browser.downloads.erase({ id: downloadId });
-  revokeObjectURL(downloadUrl);
+const settleDownload = (downloadId, state, isPaused) => {
+  const record = downloadRecords[downloadId];
+  if (!record) return;
+  const isComplete = state === "complete";
+  if (!isComplete && (state !== "interrupted" || isPaused)) return;
+
+  if (!isComplete) log.error(logDir, "settleDownload()", "failed", downloadId);
   delete downloadRecords[downloadId];
+  if (record.isBackup) browser.downloads.erase({ id: downloadId });
+  revokeObjectURL(record.downloadUrl);
+  record.resolve(isComplete);
 };
 
 const revokeObjectURL = downloadUrl => {

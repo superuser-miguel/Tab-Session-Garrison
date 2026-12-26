@@ -17,6 +17,8 @@ import { replacePage } from "./replace";
 import importSessions from "./import";
 import {
   backupSessions,
+  backupIndividualSessions,
+  NEXT_PORTION_ALARM,
   resetLastBackupTime,
   scheduleBackupAlarm,
   handleBackupSettingsChange
@@ -236,6 +238,8 @@ const onAlarmListener = async alarmInfo => {
       return autoSaveRegular();
     case "backupSessions":
       return backupSessions();
+    case NEXT_PORTION_ALARM:
+      return backupIndividualSessions();
   }
 };
 
