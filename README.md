@@ -187,6 +187,7 @@ Load `dev/firefox/manifest.json` via **about:debugging** (see [Installing](#inst
 
 - **Copy links** (0.3.6) — copy a saved group, window, session or tab as plain links or Markdown, without opening it
 - **Paste links** (0.3.7) — paste links from anywhere into a saved group, window or tab, or as a new session; Markdown from Copy links comes back with its windows and groups
+- **Reliable session backups** (0.3.8) — every saved session gets its own backup file, only new and changed sessions are written, and large backups run in small portions so Firefox stays smooth
 
 **Next**
 
