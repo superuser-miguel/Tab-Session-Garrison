@@ -86,9 +86,14 @@ export const importSettings = async e => {
     const importedSettings = JSON.parse(reader.result);
     const settingsIds = getSettingsIds();
 
+    // Stored in one go: with a write per setting, the change events of the earlier writes arrive in
+    // between and put the old values back.
+    const settings = { ...currentSettings };
     for (const id of settingsIds) {
-      if (importedSettings[id] !== undefined) await setSettings(id, importedSettings[id]);
+      if (importedSettings[id] !== undefined) settings[id] = importedSettings[id];
     }
+    currentSettings = settings;
+    await browser.storage.local.set({ Settings: settings });
 
     location.reload(true);
   };
